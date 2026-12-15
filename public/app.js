@@ -475,8 +475,11 @@ async function loadInvitation() {
     const { invitation, mealOptions, closed } = rsvp;
     const { name, displayName, guests } = invitation;
     byId('display-name').dataset.name = displayName ?? '';
-    const preferred = rsvp.preferredLanguage || (navigator.language.toLowerCase().startsWith('es') ? 'es' : 'en');
-    applyLanguage(rsvpForm.spanishEnabled && preferred === 'es' ? 'es' : 'en');
+    const supported = rsvpForm.supportedLanguages ?? (rsvpForm.spanishEnabled ? ['en', 'es'] : ['en']);
+    const browserLanguage = navigator.languages.map(locale => locale.toLowerCase().split('-')[0])
+      .find(locale => supported.includes(locale));
+    const preferred = supported.includes(rsvp.preferredLanguage) ? rsvp.preferredLanguage : browserLanguage;
+    applyLanguage(supported.length === 1 ? supported[0] : preferred ?? supported[0]);
     heading.textContent = name;
     if (displayName) {
       byId('display-name').hidden = false;
@@ -488,7 +491,7 @@ async function loadInvitation() {
       return;
     }
     status.hidden = true;
-    languagePicker.hidden = !rsvpForm.spanishEnabled;
+    languagePicker.hidden = supported.length === 1;
     wedding = details;
     meals = mealOptions;
     wish = message.message;
