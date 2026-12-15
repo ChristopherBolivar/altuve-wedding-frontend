@@ -36,4 +36,11 @@ button:disabled { opacity: .55; cursor: wait; }
 .selfie-preview { display: block; width: min(100%, 13rem); max-height: 16rem; object-fit: contain; margin-top: 1rem; border: 1px solid #d4d4d4; border-radius: .25rem; }
 #edit-response { margin-top: 1rem; }
 
-input[type=file]::file-selector-button { margin-right: .6rem; border: 1px solid #171717; border-radius: .25rem; color: #171717; background: #fff; font: inherit; padding: .5rem .7rem; cursor: pointer; }
+
+.photo-sources { display: flex; flex-wrap: wrap; gap: .6rem; }
+.photo-source { position: relative; display: inline-flex; align-items: center; min-height: 44px; padding: .55rem .75rem; border: 1px solid #171717; border-radius: .25rem; }
+.photo-source:focus-within { outline: 2px solid #171717; outline-offset: 3px; }
+.photo-source:has(input:disabled) { opacity: .55; }
+.photo-source input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.wish-consent { display: flex; align-items: flex-start; gap: .55rem; margin-top: .8rem; line-height: 1.5; }
+.wish-consent input { accent-color: #171717; min-width: 1rem; min-height: 1rem; margin: .2em 0 0; }

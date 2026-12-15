@@ -14,6 +14,7 @@ let wedding = {};
 let answers = [];
 let meals = [];
 let wish = '';
+let publicWishConsent = false;
 let hasSavedPhoto = false;
 let selfie;
 let previewUrl = '';
@@ -98,8 +99,8 @@ function getSteps() {
       });
     }
   }
-  steps.push({ type: 'wish', question: 'What would you like to wish the couple?', hint: 'Leave a short message for them.', required: true, max: 1000 });
-  steps.push({ type: 'selfie', question: 'One last thing. Can you share a selfie?', hint: 'Your selfie will appear at the top of your invitation. Add a photo to finish your RSVP.' });
+  steps.push({ type: 'wish', question: 'What would you like to wish the couple?', hint: 'Your message will be displayed publicly on the wedding website.', required: true, max: 1000 });
+  steps.push({ type: 'selfie', question: 'One last thing. Can you share a selfie?', hint: 'Take a selfie or choose a photo from your phone. It will appear on your private invitation.' });
   return steps;
 }
 
@@ -161,12 +162,29 @@ function renderStep(focus = true) {
     else input.rows = 4;
     input.value = step.type === 'wish' ? wish : step.item[step.key];
     group.append(input);
+    const consent = element('input');
+    if (step.type === 'wish') {
+      const label = element('label', '', 'wish-consent');
+      consent.type = 'checkbox';
+      consent.checked = publicWishConsent;
+      label.append(consent, document.createTextNode('I understand my wish will be displayed publicly.'));
+      group.append(label);
+    }
     focusTarget = input;
     readAnswer = () => {
       const value = input.value.trim();
-      if (!value && step.required) throw new Error('Enter an answer to continue.');
-      if (step.type === 'wish') wish = value;
-      else step.item[step.key] = value;
+      if (!value && step.required) {
+        focusTarget = input;
+        throw new Error('Enter an answer to continue.');
+      }
+      if (step.type === 'wish') {
+        wish = value;
+        publicWishConsent = consent.checked;
+        if (!publicWishConsent) {
+          focusTarget = consent;
+          throw new Error('Acknowledge that your wish will be displayed publicly to continue.');
+        }
+      } else step.item[step.key] = value;
     };
   }
   if (focus) focusTarget.focus({ preventScroll: true });
@@ -208,20 +226,30 @@ async function preparePhoto(file) {
 }
 
 function renderSelfie(group) {
-  const input = element('input', '', 'question-input');
-  input.type = 'file';
-  input.accept = 'image/*';
-  input.setAttribute('aria-labelledby', 'question');
+  const sources = element('div', '', 'photo-sources question-input');
+  function photoSource(text, camera) {
+    const label = element('label', text, 'photo-source');
+    const input = element('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    if (camera) input.setAttribute('capture', 'user');
+    label.append(input);
+    sources.append(label);
+    return input;
+  }
+  const camera = photoSource('Take a selfie', true);
+  const picker = photoSource('Choose a photo', false);
   const preview = element('img', '', 'selfie-preview');
   preview.alt = 'Selfie preview';
   preview.hidden = !previewUrl;
   if (previewUrl) preview.src = previewUrl;
-  group.append(input, preview);
-  focusTarget = input;
-  input.onchange = async () => {
+  group.append(sources, preview);
+  focusTarget = camera;
+  async function selectPhoto(event) {
+    const input = event.currentTarget;
     const file = input.files[0];
     if (!file) return;
-    busy = next.disabled = back.disabled = input.disabled = true;
+    busy = next.disabled = back.disabled = camera.disabled = picker.disabled = true;
     formStatus.textContent = 'Preparing your photo…';
     try {
       selfie = await preparePhoto(file);
@@ -232,10 +260,11 @@ function renderSelfie(group) {
     } catch (error) {
       formStatus.textContent = error.message;
     } finally {
-      busy = next.disabled = back.disabled = input.disabled = false;
+      busy = next.disabled = back.disabled = camera.disabled = picker.disabled = false;
       input.value = '';
     }
-  };
+  }
+  camera.onchange = picker.onchange = selectPhoto;
   readAnswer = () => {
     if (!selfie && !hasSavedPhoto) throw new Error('Add your selfie to submit the RSVP.');
   };
@@ -264,7 +293,9 @@ form.onsubmit = async (event) => {
     return;
   }
 
-  busy = next.disabled = back.disabled = focusTarget.disabled = true;
+  const photoInputs = panel.querySelectorAll('input[type="file"]');
+  busy = next.disabled = back.disabled = true;
+  for (const input of photoInputs) input.disabled = true;
   formStatus.textContent = 'Saving your response…';
   try {
     if (selfie) {
@@ -274,7 +305,7 @@ form.onsubmit = async (event) => {
       hasSavedPhoto = true;
       selfie = undefined;
     }
-    await request('/invites/wishes', jsonPut({ message: wish }));
+    await request('/invites/wishes', jsonPut({ message: wish, publicConsent: publicWishConsent }));
     await request('/rsvp', jsonPut({
       guests: answers.map(({ id, status, reason, meal, dietary, companionName, plusOne }) => ({
         id, status, reason, meal, dietary, ...(plusOne ? { companionName } : {}),
@@ -284,7 +315,8 @@ form.onsubmit = async (event) => {
   } catch (error) {
     formStatus.textContent = error.message;
   } finally {
-    busy = next.disabled = back.disabled = focusTarget.disabled = false;
+    busy = next.disabled = back.disabled = false;
+    for (const input of photoInputs) input.disabled = false;
   }
 };
 
@@ -338,6 +370,7 @@ async function loadInvitation() {
     wedding = details;
     meals = mealOptions;
     wish = message.message;
+    publicWishConsent = Boolean(message.publicConsent);
     answers = guests.map((guest) => ({
       ...guest,
       status: guest.rsvpStatus === 'pending' ? '' : guest.rsvpStatus,
