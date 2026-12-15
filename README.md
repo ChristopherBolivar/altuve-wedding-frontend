@@ -22,3 +22,7 @@ The frontend Worker serves `/wedding-details` on the same origin and reads the
 public wedding content for the ceremony date and venue. If an explicit ceremony
 event is absent, it uses the wedding date from the hero settings. Set those
 values under **Wedding content** in the admin dashboard.
+
+The published conversation is loaded from the admin dashboard’s **RSVP builder**.
+Drafts are admin-only. The response is checked against the published version
+before saving any custom answers.

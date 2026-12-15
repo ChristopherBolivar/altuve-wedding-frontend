@@ -11,6 +11,9 @@ const back = byId('back');
 const next = byId('next');
 
 let wedding = {};
+let rsvpForm;
+let formVersion;
+let customAnswers = {};
 let answers = [];
 let meals = [];
 let wish = '';
@@ -67,40 +70,65 @@ function ceremonyDate(value) {
 
 function getSteps() {
   const steps = [];
-  for (const [index, guest] of answers.entries()) {
-    const first = index === 0;
-    const date = ceremonyDate(wedding.startsAt);
-    steps.push({
-      type: 'radio', item: guest, key: 'status', invitation: first,
-      question: first
-        ? `Can you attend${date ? ' on ' + date : ' the wedding'}?`
-        : guest.plusOne ? 'Will you be bringing your plus-one?' : `Will ${guest.name} attend?`,
-      options: [['attending', 'Yes'], ['declined', 'No'], ['tentative', 'Tentative']],
-      required: true,
-    });
-    if (guest.status === 'attending') {
-      if (guest.plusOne) steps.push({ type: 'input', item: guest, key: 'companionName', question: 'What is your plus-one’s name?', required: true, max: 120 });
-      const choices = [...new Set([...meals, ...(guest.meal ? [guest.meal] : [])])];
-      if (choices.length) steps.push({
-        type: 'radio', item: guest, key: 'meal', required: true,
-        question: guest.plusOne ? 'What would your plus-one like for dinner?' : 'What would you like for dinner?',
-        options: [...choices.map((choice) => [choice, choice]), ['', 'No preference']],
-      });
-      steps.push({
-        type: 'textarea', item: guest, key: 'dietary', max: 500,
-        question: guest.plusOne ? 'Does your plus-one have any dietary restrictions?' : 'Do you have any dietary restrictions?',
-        hint: 'Optional. Include any food allergies we should know about.',
-      });
-    } else if (guest.status === 'tentative' || (guest.status === 'declined' && !guest.plusOne)) {
-      steps.push({
-        type: 'textarea', item: guest, key: 'reason', required: true, max: 500,
-        question: guest.status === 'tentative' ? 'What’s keeping your plans open?' : 'We’ll miss you. Would you share why you can’t make it?',
-        hint: 'A brief note is enough.',
-      });
+  const date = ceremonyDate(wedding.startsAt);
+  for (const section of rsvpForm.sections) {
+    const subjects = section.id === 'rsvp' ? answers : [answers.find(guest => !guest.plusOne)];
+    for (const guest of subjects) {
+      if (!guest) continue;
+      for (const item of section.components) {
+        const first = guest === answers[0];
+        const companionQuestion = guest.plusOne && item.companionQuestion ? item.companionQuestion : item.question;
+        switch (item.type) {
+          case 'attendance':
+            steps.push({ type: 'radio', item: guest, key: 'status', invitation: first,
+              question: companionQuestion.replaceAll('{date}', date ? ' on ' + date : ' the wedding'),
+              options: [['attending', 'Yes'], ['declined', 'No'], ['tentative', 'Tentative']], required: true, hint: item.hint });
+            break;
+          case 'companion':
+            if (guest.plusOne && guest.status === 'attending') steps.push({
+              type: 'input', item: guest, key: 'companionName', question: item.question, hint: item.hint, required: true, max: 120 });
+            break;
+          case 'meal': {
+            const choices = [...new Set([...meals, ...(guest.meal ? [guest.meal] : [])])];
+            if (guest.status === 'attending' && choices.length) steps.push({
+              type: 'radio', item: guest, key: 'meal', required: true, question: companionQuestion, hint: item.hint,
+              options: [...choices.map(choice => [choice, choice]), ['', 'No preference']],
+            });
+            break;
+          }
+          case 'dietary':
+            if (guest.status === 'attending') steps.push({
+              type: 'textarea', item: guest, key: 'dietary', max: 500, question: companionQuestion, hint: item.hint,
+            });
+            break;
+          case 'reason':
+            if (guest.status === 'tentative' || (guest.status === 'declined' && !guest.plusOne)) steps.push({
+              type: 'textarea', item: guest, key: 'reason', required: true, max: 500,
+              question: guest.status === 'tentative' ? item.tentativeQuestion : item.question, hint: item.hint,
+            });
+            break;
+          case 'wish':
+            steps.push({ type: 'wish', question: item.question, hint: item.hint, required: true, max: 1000 });
+            break;
+          case 'selfie':
+            steps.push({ type: 'selfie', question: item.question, hint: item.hint });
+            break;
+          default: {
+            if (item.branch !== 'all' && item.branch !== guest.status) break;
+            const key = section.id === 'rsvp' ? item.id + ':' + guest.id : item.id;
+            const common = { item: customAnswers, key, question: item.question, hint: item.hint, required: item.required };
+            if (item.type === 'choice') {
+              const options = item.options.map(choice => [choice, choice]);
+              if (!item.required) options.push(['', 'Skip']);
+              steps.push({ ...common, type: 'radio', options });
+            } else {
+              steps.push({ ...common, type: item.type === 'longText' ? 'textarea' : 'input', max: item.type === 'longText' ? 1000 : 160 });
+            }
+          }
+        }
+      }
     }
   }
-  steps.push({ type: 'wish', question: 'What would you like to wish the couple?', hint: 'Your message will be displayed publicly on the wedding website.', required: true, max: 1000 });
-  steps.push({ type: 'selfie', question: 'One last thing. Can you share a selfie?', hint: 'Take a selfie or choose a photo from your phone. It will appear on your private invitation.' });
   return steps;
 }
 
@@ -115,8 +143,8 @@ function renderStep(focus = true) {
 
   if (step.invitation) {
     panel.append(element('p', wedding.coupleNames
-      ? `You are formally invited to celebrate the wedding of ${wedding.coupleNames}.`
-      : 'You are formally invited to celebrate our wedding.'));
+      ? rsvpForm.introduction.replaceAll('{coupleNames}', wedding.coupleNames)
+      : rsvpForm.introductionFallback));
   }
 
   const group = element(step.type === 'radio' ? 'fieldset' : 'div');
@@ -128,6 +156,7 @@ function renderStep(focus = true) {
     const location = [wedding.venueName, wedding.address].filter(Boolean).join('\n');
     if (location) group.append(element('p', location, 'address'));
   }
+  if (step.type === 'wish') group.append(element('p', 'Your message will be displayed publicly on the wedding website.', 'hint'));
   if (step.hint) group.append(element('p', step.hint, 'hint'));
   panel.append(group);
 
@@ -160,7 +189,7 @@ function renderStep(focus = true) {
     input.maxLength = step.max;
     if (step.type === 'input') input.autocomplete = 'off';
     else input.rows = 4;
-    input.value = step.type === 'wish' ? wish : step.item[step.key];
+    input.value = step.type === 'wish' ? wish : (step.item[step.key] ?? '');
     group.append(input);
     const consent = element('input');
     if (step.type === 'wish') {
@@ -307,6 +336,7 @@ form.onsubmit = async (event) => {
     }
     await request('/invites/wishes', jsonPut({ message: wish, publicConsent: publicWishConsent }));
     await request('/rsvp', jsonPut({
+      formVersion, formAnswers: customAnswers,
       guests: answers.map(({ id, status, reason, meal, dietary, companionName, plusOne }) => ({
         id, status, reason, meal, dietary, ...(plusOne ? { companionName } : {}),
       })),
@@ -344,7 +374,7 @@ async function loadInvitation() {
   }
   status.textContent = 'Looking up your invitation…';
   try {
-    const [rsvp, message, details, photo] = await Promise.all([
+    const [rsvp, message, details, photo, configuration] = await Promise.all([
       request('/rsvp').then((response) => response.json()),
       request('/invites/wishes').then((response) => response.json()),
       fetch('/wedding-details', { signal: AbortSignal.timeout(6000) }).then((response) => response.json()).catch(() => ({})),
@@ -352,7 +382,11 @@ async function loadInvitation() {
         if (error.status === 404) return null;
         throw error;
       }),
+      request('/rsvp/form').then(response => response.json()),
     ]);
+    rsvpForm = configuration.form;
+    formVersion = configuration.version;
+    customAnswers = rsvp.formAnswers ?? {};
     const { invitation, mealOptions, closed } = rsvp;
     const { name, displayName, guests } = invitation;
     heading.textContent = name;
