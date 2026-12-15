@@ -8,8 +8,7 @@ name. Get the permanent code from **Show QR** in the admin dashboard.
 
 Create a separate Worker connected to this repository's `main` branch.
 Use the repository root and the checked-in Wrangler config. No build is
-required. If using Cloudflare Pages instead, choose no framework, leave the
-build command blank, and publish the `public` folder.
+required. Workers Static Assets handles direct visits to invitation URLs through the SPA fallback in `wrangler.jsonc`.
 
 The planned domain is `altuve.chrisbolivar.dev`. Supabase must allow
 the exact guest-site origin before the hosted name lookup can load.
