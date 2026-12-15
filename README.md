@@ -12,3 +12,7 @@ required. Workers Static Assets handles direct visits to invitation URLs through
 
 The planned domain is `altuve.chrisbolivar.dev`. Supabase must allow
 the exact guest-site origin before the hosted name lookup can load.
+
+On a valid invitation, the RSVP page offers attending, declining, and tentative responses, plus meal choices when configured and dietary notes. Named guests give a brief reason for declined or tentative responses. Unused plus-one slots can be declined without a reason. The Send your wishes tab saves a private message
+for the couple and an optional profile photo. The photo appears above both
+sections of that invitation page.

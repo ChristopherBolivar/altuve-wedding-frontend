@@ -3,3 +3,28 @@ body { margin: 0; }
 main { max-width: 46rem; margin: 0 auto; padding: clamp(2rem, 8vw, 6rem) 1.5rem; }
 h1 { font: 500 clamp(2.4rem, 8vw, 5rem)/1.1 Georgia, serif; margin: 0; overflow-wrap: anywhere; }
 p { margin: 1rem 0 0; }
+[hidden] { display: none !important; }
+.invitation-header { display: flex; align-items: center; gap: clamp(1rem, 4vw, 2rem); }
+.avatar { width: clamp(4.5rem, 18vw, 7rem); aspect-ratio: 1; object-fit: cover; border-radius: 50%; }
+.section-picker { display: flex; gap: .5rem; margin: 2rem 0 1rem; flex-wrap: wrap; }
+button, input, select, textarea { font: inherit; }
+button { background: #fffdf9; border: 1px solid #9aa796; border-radius: .5rem; color: #263b2d; padding: .55rem .85rem; cursor: pointer; }
+button:disabled { opacity: .65; cursor: wait; }
+button[aria-pressed=true], button.primary { background: #365444; color: #fff; border-color: #365444; }
+.panel { background: #fffdf9; border: 1px solid #deded4; border-radius: 1rem; padding: clamp(1rem, 4vw, 1.75rem); }
+h2, h3 { font-family: Georgia, serif; font-weight: 500; margin: 0 0 .75rem; }
+h3 span { font-family: system-ui, sans-serif; font-size: .875rem; }
+form, fieldset, .attendee-fields { display: grid; gap: .8rem; }
+fieldset { border: 1px solid #deded4; border-radius: .65rem; margin: 0 0 1rem; min-inline-size: 0; padding: .85rem; }
+legend { padding-inline: .35rem; font-weight: 650; overflow-wrap: anywhere; }
+label { display: grid; gap: .35rem; font-weight: 600; }
+input:not([type=file]), select, textarea { box-sizing: border-box; max-width: 100%; width: 100%; color: inherit; background: #fff; border: 1px solid #a8b3a3; border-radius: .4rem; padding: .55rem; }
+textarea { resize: vertical; }
+form > button { justify-self: start; }
+.hint { margin: .25rem 0; color: #4c6251; font-size: .875rem; }
+.photo-settings { border-top: 1px solid #deded4; margin-top: 1.5rem; padding-top: 1rem; }
+.photo-settings input { max-width: 100%; margin-top: .35rem; }
+[role=status]:empty { display: none; }
+[role=status] { margin: .5rem 0 .85rem; }
+
+.attendee-field { display: grid; gap: .35rem; }
