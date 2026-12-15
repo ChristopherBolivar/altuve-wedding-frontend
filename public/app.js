@@ -10,6 +10,9 @@ const formStatus = byId('form-status');
 const back = byId('back');
 const next = byId('next');
 
+let language = 'en';
+const languagePicker = byId('invitation-language');
+const localized = (english, spanish) => (language === 'es' && spanish) || english;
 let wedding = {};
 let rsvpForm;
 let formVersion;
@@ -63,13 +66,13 @@ function ceremonyDate(value) {
   if (!localTime) return '';
   const date = new Date(localTime[1] + 'T' + localTime[2] + ':00Z');
   if (Number.isNaN(date.getTime())) return '';
-  const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeZone: 'UTC' }).format(date);
-  const time = new Intl.DateTimeFormat('en-US', { timeStyle: 'short', timeZone: 'UTC' }).format(date);
-  return day + ' at ' + time;
+  const day = new Intl.DateTimeFormat(language === 'es' ? 'es' : 'en-US', { dateStyle: 'full', timeZone: 'UTC' }).format(date);
+  const time = new Intl.DateTimeFormat(language === 'es' ? 'es' : 'en-US', { timeStyle: 'short', timeZone: 'UTC' }).format(date);
+  return day + localized(' at ', ' a las ') + time;
 }
 
 function copy(key, fallback) {
-  return rsvpForm.copy?.[key] || fallback;
+  return localized(rsvpForm.copy?.[key] || fallback, rsvpForm.spanish?.copy?.[key]);
 }
 
 function endingPath() {
@@ -94,42 +97,47 @@ function getSteps() {
       for (const item of section.components) {
         const previousCount = steps.length;
         const first = guest === answers[0];
-        const companionQuestion = guest.plusOne && item.companionQuestion ? item.companionQuestion : item.question;
+        const translated = item.spanish ?? {};
+        const question = localized(item.question, translated.question);
+        const companionQuestion = guest.plusOne && item.companionQuestion
+          ? localized(item.companionQuestion, translated.companionQuestion) : question;
+        const hint = localized(item.hint, translated.hint);
         switch (item.type) {
           case 'attendance':
             steps.push({ type: 'radio', item: guest, key: 'status', invitation: first,
-              question: companionQuestion.replaceAll('{date}', date ? ' on ' + date : ' the wedding'),
-              options: [['attending', item.optionLabels?.attending || 'Yes'],
-                ['declined', item.optionLabels?.declined || 'No'], ['tentative', item.optionLabels?.tentative || 'Tentative']], required: true, hint: item.hint });
+              question: companionQuestion.replaceAll('{date}', date ? localized(' on ', ' el ') + date : localized(' the wedding', ' a la boda')),
+              options: [['attending', localized(item.optionLabels?.attending || 'Yes', translated.optionLabels?.attending)],
+                ['declined', localized(item.optionLabels?.declined || 'No', translated.optionLabels?.declined)], ['tentative', localized(item.optionLabels?.tentative || 'Tentative', translated.optionLabels?.tentative)]], required: true, hint });
             break;
           case 'companion':
             if (guest.plusOne && guest.status === 'attending') steps.push({
-              type: 'input', item: guest, key: 'companionName', question: item.question, hint: item.hint, required: true, max: 120 });
+              type: 'input', item: guest, key: 'companionName', question, hint, required: true, max: 120 });
             break;
           case 'meal': {
             const choices = [...new Set([...meals, ...(guest.meal ? [guest.meal] : [])])];
             if (guest.status === 'attending' && choices.length) steps.push({
-              type: 'radio', item: guest, key: 'meal', required: true, question: companionQuestion, hint: item.hint,
-              options: [...choices.map(choice => [choice, choice]), ['', copy('noMealOption', 'No preference')]],
+              type: 'radio', item: guest, key: 'meal', required: true, question: companionQuestion, hint,
+              options: [...choices.map(choice => [choice, localized(choice,
+                rsvpForm.spanish?.mealOptions?.[meals.indexOf(choice)])]), ['', copy('noMealOption', 'No preference')]],
             });
             break;
           }
           case 'dietary':
             if (guest.status === 'attending') steps.push({
-              type: 'textarea', item: guest, key: 'dietary', max: 500, question: companionQuestion, hint: item.hint,
+              type: 'textarea', item: guest, key: 'dietary', max: 500, question: companionQuestion, hint,
             });
             break;
           case 'reason':
             if (guest.status === 'tentative' || (guest.status === 'declined' && !guest.plusOne)) steps.push({
               type: 'textarea', item: guest, key: 'reason', required: true, max: 500,
-              question: guest.status === 'tentative' ? item.tentativeQuestion : item.question, hint: item.hint,
+              question: guest.status === 'tentative' ? localized(item.tentativeQuestion, translated.tentativeQuestion) : question, hint,
             });
             break;
           case 'wish':
-            steps.push({ type: 'wish', question: item.question, hint: item.hint, required: true, max: 1000 });
+            steps.push({ type: 'wish', question, hint, required: true, max: 1000 });
             break;
           case 'selfie':
-            steps.push({ type: 'selfie', question: item.question, hint: item.hint });
+            steps.push({ type: 'selfie', question, hint });
             break;
           default: {
             if (item.branch !== 'all' && item.branch !== guest.status) break;
@@ -138,20 +146,20 @@ function getSteps() {
             const value = customAnswers[key];
             if ((item.type === 'choice' && item.options.includes(value)) ||
                 (item.type === 'checkbox' && value === 'checked')) activeOptions.set(item.id, value);
-            const common = { item: customAnswers, key, question: item.question, hint: item.hint, required: item.required };
+            const common = { item: customAnswers, key, question, hint, required: item.required };
             if (item.type === 'choice') {
-              const options = item.options.map(choice => [choice, choice]);
+              const options = item.options.map((choice, index) => [choice, localized(choice, translated.options?.[index])]);
               if (!item.required) options.push(['', copy('skipOption', 'Skip')]);
               steps.push({ ...common, type: 'radio', options });
             } else if (item.type === 'checkbox') {
-              steps.push({ ...common, type: 'checkbox', label: item.checkboxLabel });
+              steps.push({ ...common, type: 'checkbox', label: localized(item.checkboxLabel, translated.checkboxLabel) });
             } else {
               steps.push({ ...common, type: item.type === 'longText' ? 'textarea' : 'input', max: item.type === 'longText' ? 1000 : 160 });
             }
           }
         }
         if (steps.length > previousCount) Object.assign(steps.at(-1), {
-          continueLabel: item.continueLabel, backLabel: item.backLabel,
+          continueLabel: localized(item.continueLabel, translated.continueLabel), backLabel: localized(item.backLabel, translated.backLabel),
         });
       }
     }
@@ -171,8 +179,8 @@ function renderStep(focus = true) {
 
   if (step.invitation) {
     panel.append(element('p', wedding.coupleNames
-      ? rsvpForm.introduction.replaceAll('{coupleNames}', wedding.coupleNames)
-      : rsvpForm.introductionFallback));
+      ? localized(rsvpForm.introduction, rsvpForm.spanish?.introduction).replaceAll('{coupleNames}', wedding.coupleNames)
+      : localized(rsvpForm.introductionFallback, rsvpForm.spanish?.introductionFallback)));
   }
 
   const group = element(step.type === 'radio' ? 'fieldset' : 'div');
@@ -184,7 +192,7 @@ function renderStep(focus = true) {
     const location = [wedding.venueName, wedding.address].filter(Boolean).join('\n');
     if (location) group.append(element('p', location, 'address'));
   }
-  if (step.type === 'wish') group.append(element('p', 'Your message will be displayed publicly on the wedding website.', 'hint'));
+  if (step.type === 'wish') group.append(element('p', localized('Your message will be displayed publicly on the wedding website.', 'Tu mensaje se mostrará públicamente en el sitio web de la boda.'), 'hint'));
   if (step.hint) group.append(element('p', step.hint, 'hint'));
   panel.append(group);
 
@@ -236,22 +244,22 @@ function renderStep(focus = true) {
       const label = element('label', '', 'wish-consent');
       consent.type = 'checkbox';
       consent.checked = publicWishConsent;
-      label.append(consent, document.createTextNode('I understand my wish will be displayed publicly.'));
+      label.append(consent, document.createTextNode(localized('I understand my wish will be displayed publicly.', 'Entiendo que mi mensaje se mostrará públicamente.')));
       group.append(label);
     }
     focusTarget = input;
-    readAnswer = () => {
-      const value = input.value.trim();
-      if (!value && step.required) {
+    readAnswer = (validate = true) => {
+      const value = validate ? input.value.trim() : input.value;
+      if (validate && !value && step.required) {
         focusTarget = input;
         throw new Error(copy('textRequired', 'Enter an answer to continue.'));
       }
       if (step.type === 'wish') {
         wish = value;
         publicWishConsent = consent.checked;
-        if (!publicWishConsent) {
+        if (validate && !publicWishConsent) {
           focusTarget = consent;
-          throw new Error('Acknowledge that your wish will be displayed publicly to continue.');
+          throw new Error(localized('Acknowledge that your wish will be displayed publicly to continue.', 'Para continuar, confirma que tu mensaje se mostrará públicamente.'));
         }
       } else step.item[step.key] = value;
     };
@@ -288,7 +296,7 @@ async function preparePhoto(file) {
     if (!blob || blob.size > maximum) throw new Error();
     return blob;
   } catch {
-    throw new Error('Choose a JPEG, PNG, GIF or WebP photo up to 4 MiB.');
+    throw new Error(localized('Choose a JPEG, PNG, GIF or WebP photo up to 4 MiB.', 'Elige una foto JPEG, PNG, GIF o WebP de hasta 4 MiB.'));
   } finally {
     URL.revokeObjectURL(source);
   }
@@ -309,7 +317,7 @@ function renderSelfie(group) {
   const camera = photoSource(copy('takePhotoButton', 'Take a selfie'), true);
   const picker = photoSource(copy('choosePhotoButton', 'Choose a photo'), false);
   const preview = element('img', '', 'selfie-preview');
-  preview.alt = 'Selfie preview';
+  preview.alt = localized('Selfie preview', 'Vista previa de la selfie');
   preview.hidden = !previewUrl;
   if (previewUrl) preview.src = previewUrl;
   group.append(sources, preview);
@@ -319,7 +327,7 @@ function renderSelfie(group) {
     const file = input.files[0];
     if (!file) return;
     busy = next.disabled = back.disabled = camera.disabled = picker.disabled = true;
-    formStatus.textContent = 'Preparing your photo…';
+    formStatus.textContent = localized('Preparing your photo…', 'Preparando tu foto…');
     try {
       selfie = await preparePhoto(file);
       showPhoto(selfie);
@@ -365,7 +373,7 @@ form.onsubmit = async (event) => {
   const photoInputs = panel.querySelectorAll('input[type="file"]');
   busy = next.disabled = back.disabled = true;
   for (const input of photoInputs) input.disabled = true;
-  formStatus.textContent = 'Saving your response…';
+  formStatus.textContent = localized('Saving your response…', 'Guardando tu respuesta…');
   try {
     const shortPath = endingPath();
     if (!shortPath) {
@@ -393,7 +401,7 @@ form.onsubmit = async (event) => {
   }
 };
 
-function showComplete() {
+function showComplete(focus = true) {
   form.hidden = true;
   byId('complete').hidden = false;
   const path = endingPath();
@@ -407,7 +415,7 @@ function showComplete() {
   byId('completion-title').textContent = title;
   byId('completion-message').textContent = message;
   byId('edit-response').textContent = copy('editButton', 'Edit my response');
-  byId('completion-title').focus();
+  if (focus) byId('completion-title').focus();
 }
 
 byId('edit-response').onclick = () => {
@@ -416,6 +424,28 @@ byId('edit-response').onclick = () => {
   byId('profile-picture').hidden = !previewUrl;
   form.hidden = false;
   renderStep();
+};
+
+function applyLanguage(value) {
+  language = value;
+  languagePicker.value = value;
+  document.documentElement.lang = value;
+  byId('profile-picture').alt = localized('Your profile photo', 'Tu foto de perfil');
+  const displayName = byId('display-name');
+  if (displayName.dataset.name) displayName.textContent = localized('Display name: ', 'Nombre para mostrar: ') + displayName.dataset.name;
+}
+
+languagePicker.onchange = () => {
+  if (busy) {
+    languagePicker.value = language;
+    return;
+  }
+  if (!form.hidden && readAnswer) {
+    try { readAnswer(false); } catch {}
+  }
+  applyLanguage(languagePicker.value);
+  if (!byId('complete').hidden) showComplete(false);
+  else if (!byId('invitation').hidden) renderStep(false);
 };
 
 async function loadInvitation() {
@@ -444,18 +474,21 @@ async function loadInvitation() {
     customAnswers = rsvp.formAnswers ?? {};
     const { invitation, mealOptions, closed } = rsvp;
     const { name, displayName, guests } = invitation;
+    byId('display-name').dataset.name = displayName ?? '';
+    const preferred = rsvp.preferredLanguage || (navigator.language.toLowerCase().startsWith('es') ? 'es' : 'en');
+    applyLanguage(rsvpForm.spanishEnabled && preferred === 'es' ? 'es' : 'en');
     heading.textContent = name;
     if (displayName) {
-      byId('display-name').textContent = 'Display name: ' + displayName;
       byId('display-name').hidden = false;
     }
     if (photo) showPhoto(photo);
     hasSavedPhoto = Boolean(photo);
     if (closed) {
-      status.textContent = 'RSVPs have closed.';
+      status.textContent = localized('RSVPs have closed.', 'El plazo para confirmar asistencia ha terminado.');
       return;
     }
     status.hidden = true;
+    languagePicker.hidden = !rsvpForm.spanishEnabled;
     wedding = details;
     meals = mealOptions;
     wish = message.message;
