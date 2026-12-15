@@ -2,7 +2,7 @@
 
 Static site for the guest-facing Altuve Wedding pages. The home page says
 “Hello world.” Visit `/invites/<invitation-code>` to see the invited guest's
-name. Get the permanent code from **Show QR** in the admin dashboard.
+full name and optional display name. Get the permanent code from **Show QR** in the admin dashboard.
 
 ## Cloudflare
 

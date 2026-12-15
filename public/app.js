@@ -25,9 +25,14 @@ async function loadName() {
       return;
     }
     if (!response.ok) throw new Error();
-    const { name } = await response.json();
+    const { name, displayName } = await response.json();
     if (typeof name !== 'string' || !name) throw new Error();
     heading.textContent = name;
+    if (typeof displayName === 'string' && displayName) {
+      const display = document.getElementById('display-name');
+      display.textContent = 'Display name: ' + displayName;
+      display.hidden = false;
+    }
     status.textContent = '';
     status.hidden = true;
   } catch {
