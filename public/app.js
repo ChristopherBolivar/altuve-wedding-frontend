@@ -1,19 +1,37 @@
 'use strict';
 
 const byId = (id) => document.getElementById(id);
-const heading = byId('heading');
-const status = byId('status');
-const invitationRoute = /^\/invites\/([A-Za-z0-9_-]{24,100})\/?$/.exec(location.pathname);
+const invitationCode = /^\/invites\/([A-Za-z0-9_-]{24,100})\/?$/.exec(location.pathname)?.[1];
 const local = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
-const supabase = local ? 'http://127.0.0.1:55421' : 'https://qfretwtxfkrofoqrkrly.supabase.co';
-const edge = supabase + '/functions/v1/wedding/api';
-let photoUrl = '';
-let photoRevision = 0;
-let fieldId = 0;
+const edge = (local ? 'http://127.0.0.1:55421' : 'https://qfretwtxfkrofoqrkrly.supabase.co') + '/functions/v1/wedding/api';
+const form = byId('wizard');
+const panel = byId('question-panel');
+const formStatus = byId('form-status');
+const back = byId('back');
+const next = byId('next');
+
+let wedding = {};
+let answers = [];
+let meals = [];
+let wish = '';
+let hasSavedPhoto = false;
+let selfie;
+let previewUrl = '';
+let stepIndex = 0;
+let busy = false;
+let readAnswer;
+let focusTarget;
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
 
 async function request(path, options = {}) {
   const headers = new Headers(options.headers);
-  headers.set('Authorization', 'Bearer ' + invitationRoute[1]);
+  headers.set('Authorization', 'Bearer ' + invitationCode);
   const response = await fetch(edge + path, { ...options, headers, referrerPolicy: 'no-referrer' });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
@@ -28,239 +46,310 @@ function jsonPut(data) {
   return { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) };
 }
 
-function field(parent, text, input) {
-  const wrapper = document.createElement('div');
-  wrapper.className = 'attendee-field';
-  const label = document.createElement('label');
-  input.id = 'rsvp-field-' + (++fieldId);
-  label.htmlFor = input.id;
-  label.textContent = text;
-  wrapper.append(label, input);
-  parent.append(wrapper);
-  return wrapper;
+function showPhoto(blob) {
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = URL.createObjectURL(blob);
+  const preview = byId('profile-picture');
+  preview.src = previewUrl;
+  preview.hidden = false;
 }
 
-function selectOption(select, text, value) {
-  select.append(new Option(text, value));
+function ceremonyDate(value) {
+  const localTime = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(value || '');
+  if (!localTime) return '';
+  const date = new Date(localTime[1] + 'T' + localTime[2] + ':00Z');
+  if (Number.isNaN(date.getTime())) return '';
+  const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeZone: 'UTC' }).format(date);
+  const time = new Intl.DateTimeFormat('en-US', { timeStyle: 'short', timeZone: 'UTC' }).format(date);
+  return day + ' at ' + time;
 }
 
-function renderRsvp(data) {
-  const { invitation, mealOptions, closed } = data;
-  const form = byId('rsvp-form');
-  const guests = byId('rsvp-guests');
-  guests.replaceChildren();
-  const readers = invitation.guests.map((guest) => {
-    const group = document.createElement('fieldset');
-    const legend = document.createElement('legend');
-    legend.textContent = guest.plusOne ? 'Plus-one' : guest.name;
-    group.append(legend);
-
-    const attending = document.createElement('select');
-    attending.required = true;
-    selectOption(attending, 'Choose a response', '');
-    selectOption(attending, 'Yes, attending', 'attending');
-    selectOption(attending, 'No, declining', 'declined');
-    selectOption(attending, 'Tentative', 'tentative');
-    const current = guest.rsvpStatus || (guest.attending === null ? 'pending' : guest.attending ? 'attending' : 'declined');
-    attending.value = current === 'pending' ? '' : current;
-    field(group, guest.plusOne ? 'Will your plus-one attend?' : 'Will you attend?', attending);
-
-    const details = document.createElement('div');
-    details.className = 'attendee-fields';
-    const companion = document.createElement('input');
-    if (guest.plusOne) {
-      companion.value = guest.companionName;
-      companion.maxLength = 120;
-      field(details, 'Plus-one name', companion);
-    }
-    const meal = document.createElement('select');
-    selectOption(meal, 'No selection', '');
-    for (const option of new Set([...mealOptions, ...(guest.meal ? [guest.meal] : [])])) {
-      selectOption(meal, option, option);
-    }
-    if (meal.options.length > 1) field(details, 'Meal choice (optional)', meal);
-    meal.value = guest.meal || '';
-    const dietary = document.createElement('textarea');
-    dietary.rows = 2;
-    dietary.maxLength = 500;
-    dietary.value = guest.dietary;
-    field(details, 'Allergies or dietary restrictions (optional)', dietary);
-    const reason = document.createElement('textarea');
-    reason.rows = 2;
-    reason.maxLength = 500;
-    reason.value = guest.reason ?? '';
-    const reasonField = field(group, 'Reason', reason);
-    const reasonLabel = reasonField.querySelector('label');
-    function sync() {
-      const yes = attending.value === 'attending';
-      const tentative = attending.value === 'tentative';
-      const declined = attending.value === 'declined';
-      details.hidden = !yes;
-      companion.required = guest.plusOne && yes;
-      reasonField.hidden = !tentative && !declined;
-      reason.required = tentative || (declined && !guest.plusOne);
-      reasonLabel.textContent = declined && guest.plusOne ? 'Reason (optional)' : 'Brief reason';
-    }
-    attending.onchange = sync;
-    sync();
-    group.insertBefore(details, reasonField);
-    group.disabled = closed;
-    guests.append(group);
-    return () => ({
-      id: guest.id, status: attending.value, reason: reason.value.trim(), meal: meal.value, dietary: dietary.value.trim(),
-      ...(guest.plusOne ? { companionName: companion.value.trim() } : {}),
+function getSteps() {
+  const steps = [];
+  for (const [index, guest] of answers.entries()) {
+    const first = index === 0;
+    const date = ceremonyDate(wedding.startsAt);
+    steps.push({
+      type: 'radio', item: guest, key: 'status', invitation: first,
+      question: first
+        ? `Can you attend${date ? ' on ' + date : ' the wedding'}?`
+        : guest.plusOne ? 'Will you be bringing your plus-one?' : `Will ${guest.name} attend?`,
+      options: [['attending', 'Yes'], ['declined', 'No'], ['tentative', 'Tentative']],
+      required: true,
     });
-  });
-
-  const save = form.querySelector('button');
-  save.hidden = closed;
-  save.disabled = closed;
-  form.hidden = false;
-  byId('rsvp-status').textContent = closed ? 'RSVPs have closed.' : (invitation.respondedAt ? 'Your RSVP is saved.' : '');
-  form.onsubmit = async (event) => {
-    event.preventDefault();
-    if (save.disabled || closed) return;
-    save.disabled = true;
-    byId('rsvp-status').textContent = 'Saving…';
-    try {
-      const response = await request('/rsvp', jsonPut({ guests: readers.map((read) => read()) }));
-      renderRsvp(await response.json());
-    } catch (error) {
-      byId('rsvp-status').textContent = error.message;
-      save.disabled = false;
+    if (guest.status === 'attending') {
+      if (guest.plusOne) steps.push({ type: 'input', item: guest, key: 'companionName', question: 'What is your plus-one’s name?', required: true, max: 120 });
+      const choices = [...new Set([...meals, ...(guest.meal ? [guest.meal] : [])])];
+      if (choices.length) steps.push({
+        type: 'radio', item: guest, key: 'meal', required: true,
+        question: guest.plusOne ? 'What would your plus-one like for dinner?' : 'What would you like for dinner?',
+        options: [...choices.map((choice) => [choice, choice]), ['', 'No preference']],
+      });
+      steps.push({
+        type: 'textarea', item: guest, key: 'dietary', max: 500,
+        question: guest.plusOne ? 'Does your plus-one have any dietary restrictions?' : 'Do you have any dietary restrictions?',
+        hint: 'Optional. Include any food allergies we should know about.',
+      });
+    } else if (guest.status === 'tentative' || (guest.status === 'declined' && !guest.plusOne)) {
+      steps.push({
+        type: 'textarea', item: guest, key: 'reason', required: true, max: 500,
+        question: guest.status === 'tentative' ? 'What’s keeping your plans open?' : 'We’ll miss you. Would you share why you can’t make it?',
+        hint: 'A brief note is enough.',
+      });
     }
+  }
+  steps.push({ type: 'wish', question: 'What would you like to wish the couple?', hint: 'Leave a short message for them.', required: true, max: 1000 });
+  steps.push({ type: 'selfie', question: 'One last thing. Can you share a selfie?', hint: 'Your selfie will appear at the top of your invitation. Add a photo to finish your RSVP.' });
+  return steps;
+}
+
+function renderStep(focus = true) {
+  const steps = getSteps();
+  const step = steps[stepIndex];
+  const last = stepIndex === steps.length - 1;
+  byId('progress').textContent = 'Question ' + (stepIndex + 1);
+  formStatus.textContent = '';
+  panel.replaceChildren();
+  back.hidden = stepIndex === 0;
+  next.textContent = last ? 'Submit RSVP' : 'Continue';
+
+  if (step.invitation) {
+    panel.append(element('p', wedding.coupleNames
+      ? `You are formally invited to celebrate the wedding of ${wedding.coupleNames}.`
+      : 'You are formally invited to celebrate our wedding.'));
+  }
+
+  const group = element(step.type === 'radio' ? 'fieldset' : 'div');
+  const question = element(step.type === 'radio' ? 'legend' : 'h2', step.question);
+  question.id = 'question';
+  if (step.type !== 'radio') question.tabIndex = -1;
+  group.append(question);
+  if (step.invitation) {
+    const location = [wedding.venueName, wedding.address].filter(Boolean).join('\n');
+    if (location) group.append(element('p', location, 'address'));
+  }
+  if (step.hint) group.append(element('p', step.hint, 'hint'));
+  panel.append(group);
+
+  if (step.type === 'radio') {
+    const options = element('div', '', 'choices');
+    for (const [value, text] of step.options) {
+      const label = element('label', '', 'choice');
+      const input = element('input');
+      input.type = 'radio';
+      input.name = 'answer';
+      input.value = value;
+      input.checked = step.item[step.key] === value &&
+        (step.key !== 'meal' || step.item.mealAnswered);
+      label.append(input, document.createTextNode(text));
+      options.append(label);
+    }
+    group.append(options);
+    focusTarget = options.querySelector('input:checked') || options.querySelector('input');
+    readAnswer = () => {
+      const selected = options.querySelector('input:checked');
+      if (!selected) throw new Error('Choose a response to continue.');
+      step.item[step.key] = selected.value;
+      if (step.key === 'meal') step.item.mealAnswered = true;
+    };
+  } else if (step.type === 'selfie') {
+    renderSelfie(group);
+  } else {
+    const input = element(step.type === 'input' ? 'input' : 'textarea', '', 'question-input');
+    input.setAttribute('aria-labelledby', 'question');
+    input.maxLength = step.max;
+    if (step.type === 'input') input.autocomplete = 'off';
+    else input.rows = 4;
+    input.value = step.type === 'wish' ? wish : step.item[step.key];
+    group.append(input);
+    focusTarget = input;
+    readAnswer = () => {
+      const value = input.value.trim();
+      if (!value && step.required) throw new Error('Enter an answer to continue.');
+      if (step.type === 'wish') wish = value;
+      else step.item[step.key] = value;
+    };
+  }
+  if (focus) focusTarget.focus({ preventScroll: true });
+}
+
+async function preparePhoto(file) {
+  const maximum = 4 * 1024 * 1024;
+  const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const signature = String.fromCharCode(...bytes);
+  let mime;
+  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) mime = 'image/jpeg';
+  else if (signature.startsWith('\x89PNG\r\n\x1a\n')) mime = 'image/png';
+  else if (/^GIF8[79]a/.test(signature)) mime = 'image/gif';
+  else if (signature.startsWith('RIFF') && signature.slice(8) === 'WEBP') mime = 'image/webp';
+  if (mime && file.size <= maximum) return new Blob([file], { type: mime });
+
+  const source = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = source;
+    await image.decode();
+    if (!image.naturalWidth || !image.naturalHeight) throw new Error();
+    const scale = Math.min(1, 1200 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', .85));
+    if (!blob || blob.size > maximum) throw new Error();
+    return blob;
+  } catch {
+    throw new Error('Choose a JPEG, PNG, GIF or WebP photo up to 4 MiB.');
+  } finally {
+    URL.revokeObjectURL(source);
+  }
+}
+
+function renderSelfie(group) {
+  const input = element('input', '', 'question-input');
+  input.type = 'file';
+  input.accept = 'image/*';
+  input.setAttribute('aria-labelledby', 'question');
+  const preview = element('img', '', 'selfie-preview');
+  preview.alt = 'Selfie preview';
+  preview.hidden = !previewUrl;
+  if (previewUrl) preview.src = previewUrl;
+  group.append(input, preview);
+  focusTarget = input;
+  input.onchange = async () => {
+    const file = input.files[0];
+    if (!file) return;
+    busy = next.disabled = back.disabled = input.disabled = true;
+    formStatus.textContent = 'Preparing your photo…';
+    try {
+      selfie = await preparePhoto(file);
+      showPhoto(selfie);
+      preview.src = previewUrl;
+      preview.hidden = false;
+      formStatus.textContent = '';
+    } catch (error) {
+      formStatus.textContent = error.message;
+    } finally {
+      busy = next.disabled = back.disabled = input.disabled = false;
+      input.value = '';
+    }
+  };
+  readAnswer = () => {
+    if (!selfie && !hasSavedPhoto) throw new Error('Add your selfie to submit the RSVP.');
   };
 }
 
-let wishesLoaded = false;
-let wishesLoading = false;
-
-async function openSection(wishes) {
-  byId('rsvp-tab').setAttribute('aria-pressed', String(!wishes));
-  byId('wishes-tab').setAttribute('aria-pressed', String(wishes));
-  byId('rsvp-panel').hidden = wishes;
-  byId('wishes-panel').hidden = !wishes;
-  if (!wishes || wishesLoaded || wishesLoading) return;
-  wishesLoading = true;
-  byId('wish-status').textContent = 'Loading…';
-  try {
-    const response = await request('/invites/wishes');
-    const { message } = await response.json();
-    byId('wish').value = message;
-    byId('wishes-form').hidden = false;
-    byId('wish-status').textContent = message ? 'Your message is saved.' : '';
-    wishesLoaded = true;
-  } catch (error) {
-    byId('wish-status').textContent = error.message;
-  } finally {
-    wishesLoading = false;
-  }
-}
-
-byId('rsvp-tab').onclick = () => openSection(false);
-byId('wishes-tab').onclick = () => openSection(true);
-
-byId('wishes-form').onsubmit = async (event) => {
-  event.preventDefault();
-  const save = event.currentTarget.querySelector('button');
-  const output = byId('wish-status');
-  const wish = byId('wish');
-  save.disabled = wish.disabled = true;
-  output.textContent = 'Saving…';
-  try {
-    const { message } = await (await request('/invites/wishes', jsonPut({ message: wish.value }))).json();
-    wish.value = message;
-    output.textContent = message ? 'Your message is saved.' : 'Message cleared.';
-  } catch (error) {
-    output.textContent = error.message;
-  } finally {
-    save.disabled = wish.disabled = false;
-  }
+back.onclick = () => {
+  if (busy || stepIndex === 0) return;
+  try { readAnswer(); } catch {}
+  stepIndex--;
+  renderStep();
 };
 
-function showPhoto(blob) {
-  if (photoUrl) URL.revokeObjectURL(photoUrl);
-  photoUrl = blob ? URL.createObjectURL(blob) : '';
-  const preview = byId('profile-picture');
-  if (photoUrl) preview.src = photoUrl;
-  else preview.removeAttribute('src');
-  preview.hidden = !photoUrl;
-  byId('remove-photo').hidden = !photoUrl;
-}
-
-async function loadPhoto() {
-  const revision = photoRevision;
+form.onsubmit = async (event) => {
+  event.preventDefault();
+  if (busy) return;
   try {
-    const response = await request('/invites/profile-photo');
-    const photo = await response.blob();
-    if (revision === photoRevision) showPhoto(photo);
+    readAnswer();
   } catch (error) {
-    if (revision === photoRevision && error.status !== 404) byId('photo-status').textContent = error.message;
-  }
-}
-
-const upload = byId('profile-upload');
-const remove = byId('remove-photo');
-upload.onchange = async () => {
-  const file = upload.files[0];
-  if (!file) return;
-  const output = byId('photo-status');
-  if (file.size > 4 * 1024 * 1024) {
-    output.textContent = 'Choose a photo up to 4 MiB.';
-    upload.value = '';
+    formStatus.textContent = error.message;
+    focusTarget.focus();
     return;
   }
-  const extension = file.name.toLowerCase().split('.').pop();
-  const mime = file.type || Object.freeze({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp' })[extension];
-  photoRevision++;
-  upload.disabled = remove.disabled = true;
-  output.textContent = 'Uploading…';
+  if (stepIndex < getSteps().length - 1) {
+    stepIndex++;
+    renderStep();
+    return;
+  }
+
+  busy = next.disabled = back.disabled = focusTarget.disabled = true;
+  formStatus.textContent = 'Saving your response…';
   try {
-    await request('/invites/profile-photo', { method: 'PUT', headers: { 'Content-Type': mime || 'application/octet-stream' }, body: file });
-    showPhoto(file);
-    output.textContent = 'Profile photo saved.';
+    if (selfie) {
+      await request('/invites/profile-photo', {
+        method: 'PUT', headers: { 'Content-Type': selfie.type }, body: selfie,
+      });
+      hasSavedPhoto = true;
+      selfie = undefined;
+    }
+    await request('/invites/wishes', jsonPut({ message: wish }));
+    await request('/rsvp', jsonPut({
+      guests: answers.map(({ id, status, reason, meal, dietary, companionName, plusOne }) => ({
+        id, status, reason, meal, dietary, ...(plusOne ? { companionName } : {}),
+      })),
+    }));
+    showComplete();
   } catch (error) {
-    output.textContent = error.message;
+    formStatus.textContent = error.message;
   } finally {
-    upload.disabled = remove.disabled = false;
-    upload.value = '';
+    busy = next.disabled = back.disabled = focusTarget.disabled = false;
   }
 };
 
-remove.onclick = async () => {
-  photoRevision++;
-  upload.disabled = remove.disabled = true;
-  try {
-    await request('/invites/profile-photo', { method: 'DELETE' });
-    showPhoto(null);
-    byId('photo-status').textContent = 'Profile photo removed.';
-  } catch (error) {
-    byId('photo-status').textContent = error.message;
-  } finally {
-    upload.disabled = remove.disabled = false;
-  }
+function showComplete() {
+  form.hidden = true;
+  byId('progress').hidden = true;
+  byId('complete').hidden = false;
+  byId('completion-title').focus();
+}
+
+byId('edit-response').onclick = () => {
+  stepIndex = 0;
+  byId('complete').hidden = true;
+  byId('progress').hidden = false;
+  form.hidden = false;
+  renderStep();
 };
 
 async function loadInvitation() {
+  const heading = byId('heading');
+  const status = byId('status');
   heading.textContent = 'Wedding invitation';
   status.hidden = false;
-  if (!invitationRoute) {
+  if (!invitationCode) {
     status.textContent = 'This invitation link is invalid or inactive.';
     return;
   }
   status.textContent = 'Looking up your invitation…';
   try {
-    const result = await (await request('/rsvp')).json();
-    const { name, displayName } = result.invitation;
+    const [rsvp, message, details, photo] = await Promise.all([
+      request('/rsvp').then((response) => response.json()),
+      request('/invites/wishes').then((response) => response.json()),
+      fetch('/wedding-details', { signal: AbortSignal.timeout(6000) }).then((response) => response.json()).catch(() => ({})),
+      request('/invites/profile-photo').then((response) => response.blob()).catch((error) => {
+        if (error.status === 404) return null;
+        throw error;
+      }),
+    ]);
+    const { invitation, mealOptions, closed } = rsvp;
+    const { name, displayName, guests } = invitation;
     heading.textContent = name;
     if (displayName) {
       byId('display-name').textContent = 'Display name: ' + displayName;
       byId('display-name').hidden = false;
     }
+    if (photo) showPhoto(photo);
+    hasSavedPhoto = Boolean(photo);
+    if (closed) {
+      status.textContent = 'RSVPs have closed.';
+      return;
+    }
     status.hidden = true;
+    wedding = details;
+    meals = mealOptions;
+    wish = message.message;
+    answers = guests.map((guest) => ({
+      ...guest,
+      status: guest.rsvpStatus === 'pending' ? '' : guest.rsvpStatus,
+      reason: guest.reason || '',
+      mealAnswered: guest.rsvpStatus === 'attending',
+    }));
     byId('invitation').hidden = false;
-    renderRsvp(result);
-    loadPhoto();
+    if (invitation.respondedAt && wish && hasSavedPhoto) showComplete();
+    else renderStep(false);
   } catch (error) {
     status.textContent = error.status === 404 ? 'This invitation link is invalid or inactive.' : 'Couldn’t load your invitation. Please try again.';
   }

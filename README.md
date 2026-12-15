@@ -13,6 +13,13 @@ required. Workers Static Assets handles direct visits to invitation URLs through
 The planned domain is `altuve.chrisbolivar.dev`. Supabase must allow
 the exact guest-site origin before the hosted name lookup can load.
 
-On a valid invitation, the RSVP page offers attending, declining, and tentative responses, plus meal choices when configured and dietary notes. Named guests give a brief reason for declined or tentative responses. Unused plus-one slots can be declined without a reason. The Send your wishes tab saves a private message
-for the couple and an optional profile photo. The photo appears above both
-sections of that invitation page.
+On a valid invitation, the guest sees a black-and-white, one-question-at-a-time
+RSVP. Attending, declining, and tentative are radio choices. Follow-up
+questions depend on the response and any plus-one or meal options. A wish and
+selfie are required in this frontend flow before submitting. The existing
+Supabase endpoints are unchanged.
+
+The frontend Worker serves `/wedding-details` on the same origin and reads the
+public wedding content for the ceremony date and venue. If an explicit ceremony
+event is absent, it uses the wedding date from the hero settings. Set those
+values under **Wedding content** in the admin dashboard.

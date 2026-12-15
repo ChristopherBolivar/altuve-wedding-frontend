@@ -14,41 +14,26 @@
       <img id="profile-picture" class="avatar" alt="Your profile photo" hidden>
       <div>
         <h1 id="heading">Hello world</h1>
-        <p id="display-name" hidden></p>
+        <p id="display-name" class="display-name" hidden></p>
       </div>
     </header>
     <p id="status" role="status" hidden></p>
-    <div id="invitation" hidden>
-      <nav class="section-picker" aria-label="Invitation sections">
-        <button id="rsvp-tab" type="button" aria-controls="rsvp-panel" aria-pressed="true">RSVP</button>
-        <button id="wishes-tab" type="button" aria-controls="wishes-panel" aria-pressed="false">Send your wishes</button>
-      </nav>
-      <section class="panel" id="rsvp-panel" aria-labelledby="rsvp-title">
-        <h2 id="rsvp-title">Will you be joining us?</h2>
-        <p id="rsvp-status" role="status"></p>
-        <form id="rsvp-form" hidden>
-          <div id="rsvp-guests"></div>
-          <button type="submit" class="primary">Save RSVP</button>
-        </form>
-      </section>
-      <section class="panel" id="wishes-panel" aria-labelledby="wishes-title" hidden>
-        <h2 id="wishes-title">Send your wishes</h2>
-        <p id="wish-status" role="status"></p>
-        <form id="wishes-form" hidden>
-          <label for="wish">Message for the couple</label>
-          <textarea id="wish" name="message" rows="4" maxlength="1000"></textarea>
-          <button type="submit" class="primary">Save message</button>
-        </form>
-        <div class="photo-settings">
-          <h3>Profile photo <span>(optional)</span></h3>
-          <label for="profile-upload">Choose a photo</label>
-          <input id="profile-upload" type="file" accept="image/jpeg,image/png,image/gif,image/webp">
-          <p class="hint">JPEG, PNG, GIF or WebP, up to 4 MiB.</p>
-          <button id="remove-photo" type="button" hidden>Remove photo</button>
-          <p id="photo-status" role="status"></p>
+    <section id="invitation" class="invitation" aria-labelledby="question" hidden>
+      <p id="progress" class="progress"></p>
+      <form id="wizard" novalidate>
+        <div id="question-panel"></div>
+        <p id="form-status" class="form-status" role="status" aria-live="polite"></p>
+        <div class="actions">
+          <button id="back" class="secondary" type="button" hidden>Back</button>
+          <button id="next" type="submit">Continue</button>
         </div>
-      </section>
-    </div>
+      </form>
+      <div id="complete" hidden>
+        <h2 id="completion-title" tabindex="-1">Thank you for your response.</h2>
+        <p>Your RSVP, wishes, and photo have been saved.</p>
+        <button id="edit-response" class="secondary" type="button">Edit my response</button>
+      </div>
+    </section>
   </main>
 </body>
 </html>
