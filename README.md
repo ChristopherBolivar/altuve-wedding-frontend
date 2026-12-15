@@ -11,5 +11,5 @@ Use the repository root and the checked-in Wrangler config. No build is
 required. If using Cloudflare Pages instead, choose no framework, leave the
 build command blank, and publish the repository root.
 
-The planned domain is `altuve-2027.chrisbolivar.dev`. Supabase must allow
+The planned domain is `altuve.chrisbolivar.dev`. Supabase must allow
 the exact guest-site origin before the hosted name lookup can load.
