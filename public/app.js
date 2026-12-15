@@ -72,11 +72,21 @@ function copy(key, fallback) {
   return rsvpForm.copy?.[key] || fallback;
 }
 
+function endingPath() {
+  const namedGuests = answers.filter(guest => !guest.plusOne);
+  const status = namedGuests[0]?.status;
+  return namedGuests.length === 1 && ['declined', 'tentative'].includes(status) ? status : '';
+}
+
 function getSteps() {
   const steps = [];
   const date = ceremonyDate(wedding.startsAt);
+  const shortPath = endingPath();
   for (const section of rsvpForm.sections) {
-    const subjects = section.id === 'rsvp' ? answers : [answers.find(guest => !guest.plusOne)];
+    if (shortPath && section.id === 'closing') continue;
+    const subjects = section.id === 'rsvp'
+      ? (shortPath ? answers.filter(guest => !guest.plusOne) : answers)
+      : [answers.find(guest => !guest.plusOne)];
     for (const guest of subjects) {
       if (!guest) continue;
       const answerKey = id => section.id === 'rsvp' ? id + ':' + guest.id : id;
@@ -357,17 +367,20 @@ form.onsubmit = async (event) => {
   for (const input of photoInputs) input.disabled = true;
   formStatus.textContent = 'Saving your response…';
   try {
-    if (selfie) {
-      await request('/invites/profile-photo', {
-        method: 'PUT', headers: { 'Content-Type': selfie.type }, body: selfie,
-      });
-      hasSavedPhoto = true;
-      selfie = undefined;
+    const shortPath = endingPath();
+    if (!shortPath) {
+      if (selfie) {
+        await request('/invites/profile-photo', {
+          method: 'PUT', headers: { 'Content-Type': selfie.type }, body: selfie,
+        });
+        hasSavedPhoto = true;
+        selfie = undefined;
+      }
+      await request('/invites/wishes', jsonPut({ message: wish, publicConsent: publicWishConsent }));
     }
-    await request('/invites/wishes', jsonPut({ message: wish, publicConsent: publicWishConsent }));
     await request('/rsvp', jsonPut({
       formVersion, formAnswers: customAnswers,
-      guests: answers.map(({ id, status, reason, meal, dietary, companionName, plusOne }) => ({
+      guests: answers.filter(guest => !shortPath || !guest.plusOne).map(({ id, status, reason, meal, dietary, companionName, plusOne }) => ({
         id, status, reason, meal, dietary, ...(plusOne ? { companionName } : {}),
       })),
     }));
@@ -383,8 +396,16 @@ form.onsubmit = async (event) => {
 function showComplete() {
   form.hidden = true;
   byId('complete').hidden = false;
-  byId('completion-title').textContent = copy('confirmationTitle', 'Thank you for your response.');
-  byId('completion-message').textContent = copy('confirmationMessage', 'Your RSVP, wishes, and photo have been saved.');
+  const path = endingPath();
+  if (path) byId('profile-picture').hidden = true;
+  const title = path === 'declined' ? copy('declineConfirmationTitle', 'Thank you for letting us know.')
+    : path === 'tentative' ? copy('tentativeConfirmationTitle', 'Tentative RSVP saved.')
+    : copy('confirmationTitle', 'Thank you for your response.');
+  const message = path === 'declined' ? copy('declineConfirmationMessage', 'We’ve saved your response.')
+    : path === 'tentative' ? copy('tentativeConfirmationMessage', 'Open this invitation again when you’re ready to confirm.')
+    : copy('confirmationMessage', 'Your RSVP, wishes, and photo have been saved.');
+  byId('completion-title').textContent = title;
+  byId('completion-message').textContent = message;
   byId('edit-response').textContent = copy('editButton', 'Edit my response');
   byId('completion-title').focus();
 }
@@ -392,6 +413,7 @@ function showComplete() {
 byId('edit-response').onclick = () => {
   stepIndex = 0;
   byId('complete').hidden = true;
+  byId('profile-picture').hidden = !previewUrl;
   form.hidden = false;
   renderStep();
 };
@@ -445,7 +467,7 @@ async function loadInvitation() {
       mealAnswered: guest.rsvpStatus === 'attending',
     }));
     byId('invitation').hidden = false;
-    if (invitation.respondedAt && wish && hasSavedPhoto) showComplete();
+    if (invitation.respondedAt && (endingPath() || (wish && hasSavedPhoto))) showComplete();
     else renderStep(false);
   } catch (error) {
     status.textContent = error.status === 404 ? 'This invitation link is invalid or inactive.' : 'Couldn’t load your invitation. Please try again.';

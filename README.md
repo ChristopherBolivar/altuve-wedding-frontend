@@ -16,7 +16,8 @@ the exact guest-site origin before the hosted name lookup can load.
 On a valid invitation, the guest sees a black-and-white, one-question-at-a-time
 RSVP. Attending, declining, and tentative are radio choices. Follow-up
 questions depend on the response and any plus-one or meal options. A wish and
-selfie are required in this frontend flow before submitting. Guests can use their phone’s front camera where supported or choose a photo. The wish form records a public-display acknowledgement. Selfies and older wishes submitted without acknowledgement stay private.
+selfie are required on the attending path. Declining and tentative guests
+finish after their applicable follow-ups and see a path-specific confirmation. Guests can use their phone’s front camera where supported or choose a photo. The wish form records a public-display acknowledgement. Selfies and older wishes submitted without acknowledgement stay private.
 
 The frontend Worker serves `/wedding-details` on the same origin and reads the
 public wedding content for the ceremony date and venue. If an explicit ceremony
