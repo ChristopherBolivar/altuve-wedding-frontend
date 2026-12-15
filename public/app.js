@@ -107,7 +107,6 @@ function renderStep(focus = true) {
   const steps = getSteps();
   const step = steps[stepIndex];
   const last = stepIndex === steps.length - 1;
-  byId('progress').textContent = 'Question ' + (stepIndex + 1);
   formStatus.textContent = '';
   panel.replaceChildren();
   back.hidden = stepIndex === 0;
@@ -291,7 +290,6 @@ form.onsubmit = async (event) => {
 
 function showComplete() {
   form.hidden = true;
-  byId('progress').hidden = true;
   byId('complete').hidden = false;
   byId('completion-title').focus();
 }
@@ -299,7 +297,6 @@ function showComplete() {
 byId('edit-response').onclick = () => {
   stepIndex = 0;
   byId('complete').hidden = true;
-  byId('progress').hidden = false;
   form.hidden = false;
   renderStep();
 };
