@@ -14,6 +14,7 @@ let language = 'en';
 const languagePicker = byId('invitation-language');
 const localized = (english, spanish) => (language === 'es' && spanish) || english;
 let wedding = {};
+let guestNames;
 let rsvpForm;
 let formVersion;
 let customAnswers = {};
@@ -75,6 +76,23 @@ function copy(key, fallback) {
   return localized(rsvpForm.copy?.[key] || fallback, rsvpForm.spanish?.copy?.[key]);
 }
 
+function personalize(text) {
+  const values = {
+    displayName: guestNames?.displayName || guestNames?.guestName,
+    guestName: guestNames?.guestName,
+    coupleNames: wedding.coupleNames || localized('the couple', 'los novios'),
+    venueName: wedding.venueName || localized('the wedding venue', 'el lugar de la boda'),
+  };
+  return text?.replace(/\{(displayName|guestName|coupleNames|venueName|weddingDate|date)\}/g, (_, variable) => {
+    if (variable === 'date' || variable === 'weddingDate') {
+      const date = ceremonyDate(wedding.startsAt);
+      if (variable === 'weddingDate') return date || localized('the wedding date', 'la fecha de la boda');
+      return date ? localized(' on ', ' el ') + date : '';
+    }
+    return values[variable] || '';
+  });
+}
+
 function endingPath() {
   const namedGuests = answers.filter(guest => !guest.plusOne);
   const status = namedGuests[0]?.status;
@@ -83,7 +101,6 @@ function endingPath() {
 
 function getSteps() {
   const steps = [];
-  const date = ceremonyDate(wedding.startsAt);
   const shortPath = endingPath();
   for (const section of rsvpForm.sections) {
     if (shortPath && section.id === 'closing') continue;
@@ -105,7 +122,7 @@ function getSteps() {
         switch (item.type) {
           case 'attendance':
             steps.push({ type: 'radio', item: guest, key: 'status', invitation: first,
-              question: companionQuestion.replaceAll('{date}', date ? localized(' on ', ' el ') + date : localized(' the wedding', ' a la boda')),
+              question: companionQuestion,
               options: [['attending', localized(item.optionLabels?.attending || 'Yes', translated.optionLabels?.attending)],
                 ['declined', localized(item.optionLabels?.declined || 'No', translated.optionLabels?.declined)], ['tentative', localized(item.optionLabels?.tentative || 'Tentative', translated.optionLabels?.tentative)]], required: true, hint });
             break;
@@ -178,13 +195,14 @@ function renderStep(focus = true) {
   next.textContent = step.continueLabel || (last ? copy('submitButton', 'Submit RSVP') : copy('continueButton', 'Continue'));
 
   if (step.invitation) {
-    panel.append(element('p', wedding.coupleNames
-      ? localized(rsvpForm.introduction, rsvpForm.spanish?.introduction).replaceAll('{coupleNames}', wedding.coupleNames)
-      : localized(rsvpForm.introductionFallback, rsvpForm.spanish?.introductionFallback)));
+    const intro = wedding.coupleNames
+      ? localized(rsvpForm.introduction, rsvpForm.spanish?.introduction)
+      : localized(rsvpForm.introductionFallback, rsvpForm.spanish?.introductionFallback);
+    panel.append(element('p', personalize(intro)));
   }
 
   const group = element(step.type === 'radio' ? 'fieldset' : 'div');
-  const question = element(step.type === 'radio' ? 'legend' : 'h2', step.question);
+  const question = element(step.type === 'radio' ? 'legend' : 'h2', personalize(step.question));
   question.id = 'question';
   if (step.type !== 'radio') question.tabIndex = -1;
   group.append(question);
@@ -193,7 +211,7 @@ function renderStep(focus = true) {
     if (location) group.append(element('p', location, 'address'));
   }
   if (step.type === 'wish') group.append(element('p', localized('Your message will be displayed publicly on the wedding website.', 'Tu mensaje se mostrará públicamente en el sitio web de la boda.'), 'hint'));
-  if (step.hint) group.append(element('p', step.hint, 'hint'));
+  if (step.hint) group.append(element('p', personalize(step.hint), 'hint'));
   panel.append(group);
 
   if (step.type === 'radio') {
@@ -412,8 +430,8 @@ function showComplete(focus = true) {
   const message = path === 'declined' ? copy('declineConfirmationMessage', 'We’ve saved your response.')
     : path === 'tentative' ? copy('tentativeConfirmationMessage', 'Open this invitation again when you’re ready to confirm.')
     : copy('confirmationMessage', 'Your RSVP, wishes, and photo have been saved.');
-  byId('completion-title').textContent = title;
-  byId('completion-message').textContent = message;
+  byId('completion-title').textContent = personalize(title);
+  byId('completion-message').textContent = personalize(message);
   byId('edit-response').textContent = copy('editButton', 'Edit my response');
   if (focus) byId('completion-title').focus();
 }
@@ -474,6 +492,7 @@ async function loadInvitation() {
     customAnswers = rsvp.formAnswers ?? {};
     const { invitation, mealOptions, closed } = rsvp;
     const { name, displayName, guests } = invitation;
+    guestNames = { displayName, guestName: guests.find(guest => !guest.plusOne)?.name || name };
     byId('display-name').dataset.name = displayName ?? '';
     const supported = rsvpForm.supportedLanguages ?? (rsvpForm.spanishEnabled ? ['en', 'es'] : ['en']);
     const browserLanguage = navigator.languages.map(locale => locale.toLowerCase().split('-')[0])
