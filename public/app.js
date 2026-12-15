@@ -68,6 +68,10 @@ function ceremonyDate(value) {
   return day + ' at ' + time;
 }
 
+function copy(key, fallback) {
+  return rsvpForm.copy?.[key] || fallback;
+}
+
 function getSteps() {
   const steps = [];
   const date = ceremonyDate(wedding.startsAt);
@@ -75,14 +79,18 @@ function getSteps() {
     const subjects = section.id === 'rsvp' ? answers : [answers.find(guest => !guest.plusOne)];
     for (const guest of subjects) {
       if (!guest) continue;
+      const answerKey = id => section.id === 'rsvp' ? id + ':' + guest.id : id;
+      const activeOptions = new Map();
       for (const item of section.components) {
+        const previousCount = steps.length;
         const first = guest === answers[0];
         const companionQuestion = guest.plusOne && item.companionQuestion ? item.companionQuestion : item.question;
         switch (item.type) {
           case 'attendance':
             steps.push({ type: 'radio', item: guest, key: 'status', invitation: first,
               question: companionQuestion.replaceAll('{date}', date ? ' on ' + date : ' the wedding'),
-              options: [['attending', 'Yes'], ['declined', 'No'], ['tentative', 'Tentative']], required: true, hint: item.hint });
+              options: [['attending', item.optionLabels?.attending || 'Yes'],
+                ['declined', item.optionLabels?.declined || 'No'], ['tentative', item.optionLabels?.tentative || 'Tentative']], required: true, hint: item.hint });
             break;
           case 'companion':
             if (guest.plusOne && guest.status === 'attending') steps.push({
@@ -92,7 +100,7 @@ function getSteps() {
             const choices = [...new Set([...meals, ...(guest.meal ? [guest.meal] : [])])];
             if (guest.status === 'attending' && choices.length) steps.push({
               type: 'radio', item: guest, key: 'meal', required: true, question: companionQuestion, hint: item.hint,
-              options: [...choices.map(choice => [choice, choice]), ['', 'No preference']],
+              options: [...choices.map(choice => [choice, choice]), ['', copy('noMealOption', 'No preference')]],
             });
             break;
           }
@@ -115,17 +123,26 @@ function getSteps() {
             break;
           default: {
             if (item.branch !== 'all' && item.branch !== guest.status) break;
-            const key = section.id === 'rsvp' ? item.id + ':' + guest.id : item.id;
+            if (item.condition && activeOptions.get(item.condition.field) !== item.condition.value) break;
+            const key = answerKey(item.id);
+            const value = customAnswers[key];
+            if ((item.type === 'choice' && item.options.includes(value)) ||
+                (item.type === 'checkbox' && value === 'checked')) activeOptions.set(item.id, value);
             const common = { item: customAnswers, key, question: item.question, hint: item.hint, required: item.required };
             if (item.type === 'choice') {
               const options = item.options.map(choice => [choice, choice]);
-              if (!item.required) options.push(['', 'Skip']);
+              if (!item.required) options.push(['', copy('skipOption', 'Skip')]);
               steps.push({ ...common, type: 'radio', options });
+            } else if (item.type === 'checkbox') {
+              steps.push({ ...common, type: 'checkbox', label: item.checkboxLabel });
             } else {
               steps.push({ ...common, type: item.type === 'longText' ? 'textarea' : 'input', max: item.type === 'longText' ? 1000 : 160 });
             }
           }
         }
+        if (steps.length > previousCount) Object.assign(steps.at(-1), {
+          continueLabel: item.continueLabel, backLabel: item.backLabel,
+        });
       }
     }
   }
@@ -139,7 +156,8 @@ function renderStep(focus = true) {
   formStatus.textContent = '';
   panel.replaceChildren();
   back.hidden = stepIndex === 0;
-  next.textContent = last ? 'Submit RSVP' : 'Continue';
+  back.textContent = step.backLabel || copy('backButton', 'Back');
+  next.textContent = step.continueLabel || (last ? copy('submitButton', 'Submit RSVP') : copy('continueButton', 'Continue'));
 
   if (step.invitation) {
     panel.append(element('p', wedding.coupleNames
@@ -177,9 +195,21 @@ function renderStep(focus = true) {
     focusTarget = options.querySelector('input:checked') || options.querySelector('input');
     readAnswer = () => {
       const selected = options.querySelector('input:checked');
-      if (!selected) throw new Error('Choose a response to continue.');
+      if (!selected) throw new Error(copy('choiceRequired', 'Choose a response to continue.'));
       step.item[step.key] = selected.value;
       if (step.key === 'meal') step.item.mealAnswered = true;
+    };
+  } else if (step.type === 'checkbox') {
+    const label = element('label', '', 'choice question-input');
+    const input = element('input');
+    input.type = 'checkbox';
+    input.checked = step.item[step.key] === 'checked';
+    label.append(input, document.createTextNode(step.label));
+    group.append(label);
+    focusTarget = input;
+    readAnswer = () => {
+      if (step.required && !input.checked) throw new Error(copy('choiceRequired', 'Choose a response to continue.'));
+      step.item[step.key] = input.checked ? 'checked' : '';
     };
   } else if (step.type === 'selfie') {
     renderSelfie(group);
@@ -204,7 +234,7 @@ function renderStep(focus = true) {
       const value = input.value.trim();
       if (!value && step.required) {
         focusTarget = input;
-        throw new Error('Enter an answer to continue.');
+        throw new Error(copy('textRequired', 'Enter an answer to continue.'));
       }
       if (step.type === 'wish') {
         wish = value;
@@ -266,8 +296,8 @@ function renderSelfie(group) {
     sources.append(label);
     return input;
   }
-  const camera = photoSource('Take a selfie', true);
-  const picker = photoSource('Choose a photo', false);
+  const camera = photoSource(copy('takePhotoButton', 'Take a selfie'), true);
+  const picker = photoSource(copy('choosePhotoButton', 'Choose a photo'), false);
   const preview = element('img', '', 'selfie-preview');
   preview.alt = 'Selfie preview';
   preview.hidden = !previewUrl;
@@ -295,7 +325,7 @@ function renderSelfie(group) {
   }
   camera.onchange = picker.onchange = selectPhoto;
   readAnswer = () => {
-    if (!selfie && !hasSavedPhoto) throw new Error('Add your selfie to submit the RSVP.');
+    if (!selfie && !hasSavedPhoto) throw new Error(copy('photoRequired', 'Add your selfie to submit the RSVP.'));
   };
 }
 
@@ -353,6 +383,9 @@ form.onsubmit = async (event) => {
 function showComplete() {
   form.hidden = true;
   byId('complete').hidden = false;
+  byId('completion-title').textContent = copy('confirmationTitle', 'Thank you for your response.');
+  byId('completion-message').textContent = copy('confirmationMessage', 'Your RSVP, wishes, and photo have been saved.');
+  byId('edit-response').textContent = copy('editButton', 'Edit my response');
   byId('completion-title').focus();
 }
 
