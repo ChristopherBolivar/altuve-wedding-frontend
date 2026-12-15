@@ -195,9 +195,7 @@ function renderStep(focus = true) {
   next.textContent = step.continueLabel || (last ? copy('submitButton', 'Submit RSVP') : copy('continueButton', 'Continue'));
 
   if (step.invitation) {
-    const intro = wedding.coupleNames
-      ? localized(rsvpForm.introduction, rsvpForm.spanish?.introduction)
-      : localized(rsvpForm.introductionFallback, rsvpForm.spanish?.introductionFallback);
+    const intro = localized(rsvpForm.introduction, rsvpForm.spanish?.introduction);
     panel.append(element('p', personalize(intro)));
   }
 
